@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simulator Classifying — Politeknik Industri Logam Morowali</title>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root{
+      --bg: #ffffff;
+      --accent: #c8102e; /* merah POLIMORA */
+      --dark: #0b0b0b;
+      --muted: #666;
+      --card-shadow: 0 6px 18px rgba(11,11,11,0.08);
+      --radius: 12px;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--dark);}
+    .container{
+      max-width:1200px;margin:28px auto;padding:20px;
+      display:grid;grid-template-columns: 320px 1fr 420px;gap:18px;
+    }
+    header{
+      grid-column: 1 / -1; display:flex; align-items:center; gap:12px;
+      margin-bottom:6px;
+    }
+    .logo{
+      width:56px;height:56px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#7f0b1a);
+      display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:18px;
+      box-shadow:var(--card-shadow);
+    }
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .card{background:white;border-radius:var(--radius);padding:16px;box-shadow:var(--card-shadow);transition:transform .22s ease, box-shadow .22s ease;}
+    .card:hover{transform:translateY(-4px)}
+    /* Left: controls */
+    .controls{position:relative;}
+    .form-row{display:flex;gap:8px;margin-bottom:10px;align-items:center}
+    label{font-size:13px;color:var(--muted);min-width:110px}
+    input[type="number"], select, input[type="text"]{
+      flex:1;padding:8px;border-radius:8px;border:1px solid #eee;font-size:14px;
+    }
+    button{background:var(--accent);color:white;border:0;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:600}
+    button.secondary{background:#111;color:white}
+    .small{font-size:12px;color:var(--muted)}
+    /* Results center column */
+    .results{display:flex;flex-direction:column;gap:12px}
+    .top-stats{display:flex;gap:12px}
+    .stat{flex:1;padding:12px;border-radius:10px;background:linear-gradient(180deg,#fff,#fafafa);display:flex;flex-direction:column;gap:6px}
+    .stat .val{font-size:18px;font-weight:700;color:var(--accent)}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{padding:8px;text-align:center;border-bottom:1px solid #f1f1f1}
+    th{background:#fff;font-weight:700}
+    /* Right column illustration + chart */
+    .illustration{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center}
+    .svg-wrap{width:100%;height:220px;display:flex;align-items:center;justify-content:center}
+    .chart-wrap{width:100%;background:white;padding:12px;border-radius:10px}
+    .controls .note{font-size:12px;color:var(--muted);margin-top:6px}
+    footer{grid-column:1/-1;margin-top:6px;font-size:12px;color:var(--muted);text-align:right}
+    /* responsiveness */
+    @media (max-width:1100px){
+      .container{grid-template-columns:1fr; padding:12px}
+      header{flex-direction:column;align-items:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">PIM</div>
+      <div>
+        <h1>Simulator Classifying — Politeknik Industri Logam Morowali</h1>
+        <p class="lead">Simulasi pemisahan partikel: pilih alat, set parameter, lihat hasil numerik & grafik, unduh hasil.</p>
+      </div>
+    </header>
+
+    <!-- LEFT: Controls -->
+    <div class="card controls">
+      <h3 style="margin-top:0;color:var(--dark)">Pengaturan Proses</h3>
+
+      <div class="form-row">
+        <label for="machine">Jenis Alat</label>
+        <select id="machine">
+          <option value="vibrating">Vibrating Screen</option>
+          <option value="hydro">Hydrocyclone</option>
+          <option value="sieve">Sieve Plate</option>
+        </select>
+      </div>
+
+      <div id="params">
+        <!-- parameter fields injected by JS -->
+      </div>
+
+      <hr style="border:none;border-top:1px dashed #eee;margin:12px 0">
+
+      <h4 style="margin:0 0 8px 0">Distribusi Umpan (Asumsi)</h4>
+      <div class="form-row">
+        <label>Median (d50) µm</label>
+        <input id="feed_d50" type="number" value="150" />
+      </div>
+      <div class="form-row">
+        <label>Sigma (log-normal)</label>
+        <input id="feed_sigma" type="number" step="0.01" value="0.6" />
+      </div>
+      <div class="form-row">
+        <label>Feed mass (kg/h)</label>
+        <input id="feed_mass" type="number" value="1000" />
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="runBtn">Jalankan Simulasi</button>
+        <button id="resetBtn" class="secondary">Reset Default</button>
+      </div>
+
+      <div class="note">Rumus inti: partition curve berbentuk logistic/kimia umum:
+        <div style="font-family:monospace;font-size:12px;margin-top:6px">P_pass(d) = 1 / (1 + (d / d_cut)^slope)</div>
+      </div>
+    </div>
+
+    <!-- CENTER: Results -->
+    <div class="card results">
+      <div class="top-stats">
+        <div class="stat">
+          <div class="small">% Passing (produk)</div>
+          <div class="val" id="percentPassing">—</div>
+        </div>
+        <div class="stat">
+          <div class="small">Ukuran Rata-rata Produk (µm)</div>
+          <div class="val" id="meanProduct">—</div>
+        </div>
+        <div class="stat">
+          <div class="small">Massa Produk (kg/h)</div>
+          <div class="val" id="massProduct">—</div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:flex-start">
+        <div style="flex:1">
+          <h4 style="margin:8px 0">Distribusi (tabel)</h4>
+          <div style="overflow:auto;max-height:420px;padding-right:8px">
+            <table id="distTable">
+              <thead><tr><th>Bin (µm)</th><th>Feed (kg/h)</th><th>Passing (kg/h)</th><th>Retentate (kg/h)</th><th>Passing %</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button id="exportCsv">Export CSV</button>
+            <button id="downloadChart">Download Grafik (PNG)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Illustration + Chart -->
+    <div class="card illustration">
+      <h4 style="margin:0">Ilustrasi Proses</h4>
+      <div class="svg-wrap" id="svgWrap">
+        <!-- SVG diinject -->
+      </div>
+
+      <div class="chart-wrap">
+        <canvas id="sizeChart" width="400" height="250"></canvas>
+      </div>
+    </div>
+
+    <footer>
+      Dibuat untuk Politeknik Industri Logam Morowali — warna & tata letak mengikuti permintaan. &nbsp;
+    </footer>
+  </div>
+
+<script>
+/*
+  Simulator Classifying (single-file)
+  - Implements a feed log-normal size distribution
+  - Partition curve P_pass(d) = 1 / (1 + (d / d_cut)^slope)
+  - Machine types set default d_cut & slope and show relevant inputs
+  - Produces table, chart, CSV, and chart download
+*/
+
+// Utility: create DOM row
+function el(tag, attrs={}, children=[]){
+  const e = document.createElement(tag);
+  Object.entries(attrs).forEach(([k,v])=>{
+    if(k==='html') e.innerHTML = v;
+    else if(k==='on') v(e);
+    else e.setAttribute(k,v);
+  });
+  children.forEach(c => e.appendChild(c));
+  return e;
+}
+
+// Bins for size distribution (log-spaced)
+function createBins(min=1, max=2000, n=40){
+  const lnMin = Math.log(min), lnMax = Math.log(max);
+  const bins = [];
+  for(let i=0;i<n;i++){
+    const a = Math.exp( lnMin + (i/n)*(lnMax-lnMin) );
+    const b = Math.exp( lnMin + ((i+1)/n)*(lnMax-lnMin) );
+    bins.push({d_low: a, d_high: b, d_geo: Math.sqrt(a*b)});
+  }
+  return bins;
+}
+
+// Log-normal PDF for bin mass fraction
+function lognormal_bin_fraction(d_low, d_high, mu, sigma){
+  // mu and sigma are for log-space (mu = ln(median), sigma = sigma)
+  // integrate PDF over bin using CDF
+  const cdf = (x) => 0.5 * (1 + erf((Math.log(x)-mu)/(Math.sqrt(2)*sigma)));
+  return Math.max(0, cdf(d_high) - cdf(d_low));
+}
+
+// Error function approximation
+function erf(x){
+  // Abramowitz and Stegun approximation
+  const sign = x>=0?1:-1;
+  x = Math.abs(x);
+  const a1=  0.254829592, a2=-0.284496736, a3=1.421413741, a4=-1.453152027, a5=1.061405429;
+  const p=0.3275911;
+  const t = 1/(1 + p*x);
+  const y = 1 - (((((a5*t + a4)*t) + a3)*t + a2)*t + a1)*t*Math.exp(-x*x);
+  return sign*y;
+}
+
+// Partition curve (passing probability)
+function partition_prob(d, d_cut, slope){
+  // logistic-like: P = 1 / (1 + (d / d_cut)^slope)
+  return 1 / (1 + Math.pow(d / d_cut, slope));
+}
+
+// Default parameters per machine
+const machineDefaults = {
+  vibrating: {label:'Vibrating Screen', d_cut:250, slope:8, desc:'Screen aperture -> cut size. Vibrating screen lebih tajam (slope tinggi).'},
+  hydro: {label:'Hydrocyclone', d_cut:80, slope:2.8, desc:'Hydrocyclone: separation by cut size with gentler slope.'},
+  sieve: {label:'Sieve Plate', d_cut:150, slope:12, desc:'Sieve plate nearly step-like (high slope).'}
+};
+
+// UI references
+const paramsDiv = document.getElementById('params');
+const machineSel = document.getElementById('machine');
+const runBtn = document.getElementById('runBtn');
+const resetBtn = document.getElementById('resetBtn');
+const feedD50 = document.getElementById('feed_d50');
+const feedSigma = document.getElementById('feed_sigma');
+const feedMass = document.getElementById('feed_mass');
+
+const percentPassingEl = document.getElementById('percentPassing');
+const meanProductEl = document.getElementById('meanProduct');
+const massProductEl = document.getElementById('massProduct');
+
+const distTableBody = document.querySelector('#distTable tbody');
+const svgWrap = document.getElementById('svgWrap');
+
+let currentChart = null;
+let lastDist = null;
+
+// Render parameter inputs for chosen machine
+function renderParams(){
+  const m = machineSel.value;
+  paramsDiv.innerHTML = '';
+  const def = machineDefaults[m];
+  // Show cut size and slope fields, plus an efficiency %
+  const row1 = el('div',{class:'form-row'});
+  row1.appendChild(el('label',{},[document.createTextNode('Cut size (d₅₀) µm')]));
+  const inpCut = el('input',{type:'number',id:'cut_size',value:def.d_cut});
+  row1.appendChild(inpCut);
+
+  const row2 = el('div',{class:'form-row'});
+  row2.appendChild(el('label',{},[document.createTextNode('Slope (kurva)')]));
+  const inpSlope = el('input',{type:'number',id:'slope',step:'0.1',value:def.slope});
+  row2.appendChild(inpSlope);
+
+  const row3 = el('div',{class:'form-row'});
+  row3.appendChild(el('label',{},[document.createTextNode('Efisiensi (%)')]));
+  const inpEff = el('input',{type:'number',id:'eff',value:98});
+  row3.appendChild(inpEff);
+
+  const note = el('div',{class:'small',html:`<strong>${def.label}</strong> — ${def.desc}`});
+
+  paramsDiv.appendChild(row1);
+  paramsDiv.appendChild(row2);
+  paramsDiv.appendChild(row3);
+  paramsDiv.appendChild(note);
+
+  // Update illustration
+  renderIllustration(m);
+}
+
+// Illustration (simple SVG) per machine
+function renderIllustration(machine){
+  svgWrap.innerHTML = '';
+  if(machine === 'vibrating'){
+    svgWrap.innerHTML = `
+      <svg viewBox="0 0 360 220" width="100%" height="220" xmlns="http://www.w3.org/2000/svg">
+        <rect x="12" y="50" width="336" height="56" rx="8" fill="#fafafa" stroke="#eee"/>
+        <rect x="26" y="60" width="304" height="36" rx="6" fill="white" stroke="#ddd"/>
+        <g transform="translate(0,0)" style="opacity:0.95">
+          <rect x="40" y="86" width="12" height="18" fill="var(--accent)"></rect>
+          <rect x="62" y="86" width="12" height="12" fill="#222"></rect>
+          <rect x="84" y="86" width="12" height="6" fill="#c1c1c1"></rect>
+          <text x="30" y="40" font-size="14" fill="#111">Vibrating Screen (aperture = cut size)</text>
+          <path d="M40 110 q20 14 44 0 q20 14 44 0 q20 14 44 0" fill="none" stroke="#ddd" stroke-width="3"/>
+        </g>
+        <text x="24" y="160" font-size="12" fill="#666">Feed → </text>
+        <path d="M70 160 h220" stroke="#ccc" stroke-dasharray="4 4"/>
+      </svg>`;
+  } else if(machine === 'hydro'){
+    svgWrap.innerHTML = `
+      <svg viewBox="0 0 360 220" width="100%" height="220" xmlns="http://www.w3.org/2000/svg">
+        <text x="20" y="32" font-size="14" fill="#111">Hydrocyclone (vortex, overflow = fines)</text>
+        <g transform="translate(60,40)">
+          <path d="M0 0 L120 0 L80 140 L40 140 Z" fill="#fafafa" stroke="#eee"/>
+          <circle cx="80" cy="22" r="6" fill="#222"/>
+          <path d="M110 10 q12 20 0 40" stroke="#c8102e" stroke-width="4" fill="none"/>
+          <text x="-10" y="160" font-size="12" fill="#666">Overflow (fines) ↑</text>
+          <text x="70" y="160" font-size="12" fill="#666">Underflow (coarse) ↓</text>
+        </g>
+      </svg>`;
+  } else {
+    svgWrap.innerHTML = `
+      <svg viewBox="0 0 360 220" width="100%" height="220" xmlns="http://www.w3.org/2000/svg">
+        <text x="20" y="36" font-size="14" fill="#111">Sieve Plate (multi-layer sieve)</text>
+        <g transform="translate(30,60)">
+          <rect x="0" y="0" width="300" height="28" rx="6" fill="#fafafa" stroke="#eee"></rect>
+          <rect x="0" y="36" width="300" height="28" rx="6" fill="#fff" stroke="#eee"></rect>
+          <rect x="0" y="72" width="300" height="28" rx="6" fill="#fafafa" stroke="#eee"></rect>
+          <text x="10" y="18" font-size="12" fill="#666">Aperture</text>
+          <path d="M320 30 l16 0" stroke="#c8102e" stroke-width="4"/>
+        </g>
+      </svg>`;
+  }
+}
+
+// Run simulation
+function runSimulation(){
+  // read inputs
+  const machine = machineSel.value;
+  const cut = +document.getElementById('cut_size').value;
+  const slope = +document.getElementById('slope').value;
+  const effPct = Math.max(0, Math.min(100, +document.getElementById('eff').value));
+
+  const feed_d50_val = Math.max(0.1, +feedD50.value);
+  const feed_sigma_val = Math.max(0.01, +feedSigma.value);
+  const feed_mass_val = Math.max(0.001, +feedMass.value);
+
+  // create bins
+  const bins = createBins(1, Math.max(2000, feed_d50_val*10), 48);
+
+  const mu = Math.log(feed_d50_val); // median -> log-mu
+  const sigma = feed_sigma_val;
+
+  // compute feed mass per bin
+  const binData = bins.map(b=>{
+    const frac = lognormal_bin_fraction(b.d_low, b.d_high, mu, sigma);
+    const feed = frac * feed_mass_val;
+    return {...b, frac, feed};
+  });
+
+  // apply partition and compute passing mass
+  let totalPassing = 0, totalFeed=0, sumProductSize=0;
+  binData.forEach(b=>{
+    const p = partition_prob(b.d_geo, cut, slope); // raw passing prob
+    const p_eff = p * (effPct / 100); // apply overall efficiency scale
+    const passing = b.feed * p_eff;
+    const reten = b.feed - passing;
+    b.p = p;
+    b.p_eff = p_eff;
+    b.pass = passing;
+    b.reten = reten;
+
+    totalPassing += passing;
+    totalFeed += b.feed;
+    sumProductSize += passing * b.d_geo;
+  });
+
+  const percentPassing = totalFeed>0 ? (totalPassing / totalFeed * 100) : 0;
+  const meanProduct = totalPassing>0 ? (sumProductSize / totalPassing) : 0;
+
+  // fill table
+  distTableBody.innerHTML = '';
+  binData.forEach(b=>{
+    const tr = document.createElement('tr');
+    const binLabel = `${Math.round(b.d_low)}–${Math.round(b.d_high)}`;
+    tr.innerHTML = `<td>${binLabel}</td>
+                    <td>${(b.feed).toFixed(3)}</td>
+                    <td>${(b.pass).toFixed(3)}</td>
+                    <td>${(b.reten).toFixed(3)}</td>
+                    <td>${(b.p_eff*100).toFixed(2)}%</td>`;
+    distTableBody.appendChild(tr);
+  });
+
+  percentPassingEl.textContent = percentPassing.toFixed(2) + ' %';
+  meanProductEl.textContent = meanProduct > 0 ? meanProduct.toFixed(1) : '—';
+  massProductEl.textContent = totalPassing.toFixed(2) + ' kg/h';
+
+  // chart data
+  const labels = binData.map(b => Math.round(b.d_geo));
+  const feedSeries = binData.map(b => b.feed);
+  const passSeries = binData.map(b => b.pass);
+
+  renderChart(labels, feedSeries, passSeries);
+
+  lastDist = {bins: binData, totalFeed: totalFeed, totalPassing: totalPassing};
+
+}
+
+// Render chart using Chart.js
+function renderChart(labels, feedSeries, passSeries){
+  const ctx = document.getElementById('sizeChart').getContext('2d');
+  if(currentChart) currentChart.destroy();
+  currentChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {label:'Feed (kg/h)', data: feedSeries, tension:0.3, borderWidth:2, pointRadius:0},
+        {label:'Passing (kg/h)', data: passSeries, tension:0.3, borderWidth:2, pointRadius:0}
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend:{position:'top'},
+        tooltip:{mode:'index',intersect:false}
+      },
+      scales: {
+        x: {
+          title:{display:true,text:'Diameter (µm)'},
+          ticks:{maxRotation:0}
+        },
+        y: {
+          title:{display:true,text:'Mass (kg/h)'},
+          beginAtZero:true
+        }
+      }
+    }
+  });
+}
+
+// CSV export
+function exportCSV(){
+  if(!lastDist) { alert('Jalankan simulasi terlebih dahulu.'); return; }
+  const rows = [['d_low (µm)','d_high (µm)','d_geo (µm)','feed (kg/h)','passing (kg/h)','retentate (kg/h)','p_eff (%)']];
+  lastDist.bins.forEach(b=>{
+    rows.push([Math.round(b.d_low), Math.round(b.d_high), Math.round(b.d_geo), b.feed.toFixed(6), b.pass.toFixed(6), b.reten.toFixed(6), (b.p_eff*100).toFixed(4)]);
+  });
+  // summary
+  rows.push([]);
+  rows.push(['Total feed (kg/h)', lastDist.totalFeed.toFixed(6)]);
+  rows.push(['Total passing (kg/h)', lastDist.totalPassing.toFixed(6)]);
+  const csv = rows.map(r => r.join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'simulator_classifying_result.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Download chart as PNG
+function downloadChartPNG(){
+  if(!currentChart){ alert('Grafik belum tersedia. Jalankan simulasi.'); return; }
+  const a = document.createElement('a');
+  a.href = document.getElementById('sizeChart').toDataURL('image/png',1.0);
+  a.download = 'chart_classifying.png';
+  a.click();
+}
+
+// attach events
+machineSel.addEventListener('change', renderParams);
+runBtn.addEventListener('click', runSimulation);
+resetBtn.addEventListener('click', ()=>{
+  // reset to defaults
+  feedD50.value = 150; feedSigma.value = 0.6; feedMass.value = 1000;
+  machineSel.value = 'vibrating';
+  renderParams();
+});
+document.getElementById('exportCsv').addEventListener('click', exportCSV);
+document.getElementById('downloadChart').addEventListener('click', downloadChartPNG);
+
+// initial render
+renderParams();
+runSimulation(); // run initial sim so user sees results instantly
+
+</script>
+</body>
+</html>
